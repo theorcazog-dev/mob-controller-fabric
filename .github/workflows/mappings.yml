@@ -1,0 +1,66 @@
+name: mappings
+on:
+  push:
+    paths: [".github/workflows/mappings.yml"]
+  workflow_dispatch:
+jobs:
+  mappings:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build name table
+        run: |
+          cat > map.py <<'PY'
+          import io, json, re, urllib.request, zipfile
+          def get(u): return urllib.request.urlopen(u).read()
+          vm = json.loads(get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+          v = json.loads(get(next(x["url"] for x in vm["versions"] if x["id"] == "1.20.1")))
+          moj = get(v["downloads"]["client_mappings"]["url"]).decode()
+          z = get("https://maven.minecraftforge.net/de/oceanlabs/mcp/mcp_config/1.20.1/mcp_config-1.20.1.zip")
+          tsrg = zipfile.ZipFile(io.BytesIO(z)).read("config/joined.tsrg").decode()
+          prim = dict(zip("void boolean byte char short int long float double".split(), "VZBCSIJFD"))
+          lines = [l for l in moj.splitlines() if not l.startswith("#")]
+          cls = {}
+          for l in lines:
+              if not l.startswith(" "):
+                  a, b = l[:-1].split(" -> ")
+                  cls[a] = b.replace(".", "/")
+          def desc(t):
+              n = t.count("[]")
+              t = t.replace("[]", "")
+              return "[" * n + (prim[t] if t in prim else "L" + cls.get(t, t.replace(".", "/")) + ";")
+          names, owner = {}, None
+          for l in lines:
+              if not l.startswith(" "):
+                  owner = l[:-1].split(" -> ")[1].replace(".", "/")
+                  continue
+              left, obf = l.strip().split(" -> ")
+              left = re.sub(r"^\d+:\d+:", "", left)
+              ret, rest = left.split(" ", 1)
+              if "(" in rest:
+                  name, args = rest.split("(", 1)
+                  args = args.split(")")[0]
+                  d = "(" + "".join(desc(a) for a in args.split(",") if a) + ")" + desc(ret)
+                  names[(owner, obf, d)] = name
+              else:
+                  names[(owner, obf, "")] = rest
+          out, owner, official = {}, None, None
+          for l in tsrg.splitlines()[1:]:
+              if l.startswith("\t\t"):
+                  continue
+              p = l.split()
+              if not l.startswith("\t"):
+                  owner, official = p[0], p[1]
+                  continue
+              method = p[1].startswith("(")
+              srg = p[2] if method else p[1]
+              key = (owner, p[0], p[1] if method else "")
+              if re.match(r"[mf]_\d+_", srg) and key in names:
+                  out.setdefault(srg, (names[key], official))
+          open("srg-names.tsv", "w").write("".join(f"{k}\t{n}\t{c}\n" for k, (n, c) in sorted(out.items())))
+          print(len(out), "names")
+          PY
+          python3 map.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srg-names
+          path: srg-names.tsv
