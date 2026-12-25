@@ -11,6 +11,9 @@ jobs:
         run: |
           cat > map.py <<'PY'
           import io, json, re, urllib.request, zipfile
+          opener = urllib.request.build_opener()
+          opener.addheaders = [("User-Agent", "Mozilla/5.0 (mob-controller-port)")]
+          urllib.request.install_opener(opener)
           def get(u): return urllib.request.urlopen(u).read()
           vm = json.loads(get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
           v = json.loads(get(next(x["url"] for x in vm["versions"] if x["id"] == "1.20.1")))
