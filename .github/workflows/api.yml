@@ -1,0 +1,68 @@
+name: api
+on:
+  push:
+    paths: [".github/workflows/api.yml"]
+  workflow_dispatch:
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Dump Minecraft 1.21.8 class signatures
+        env:
+          NAMES: "AABB AbstractContainerMenu AbstractContainerScreen AbstractPiglin Activity AngerLevel Animal Attribute AttributeInstance AttributeModifier Attributes Bat BehaviorUtils Blaze BlockGetter BlockPos BlockState Brain ChatFormatting ClientboundGameEventPacket ClientboundSetTitleTextPacket ClientboundSetTitlesAnimationPacket CommandSource Component CompoundTag Container Cow CreativeModeTab Creeper CrossbowAttackMob CrossbowItem DamageSource DamageTypeTags DataComponents DimensionDataStorage Direction Dolphin ElderGuardian EnderMan Entity EntityAccess EntityModel EntityReference EntityRenderState EntityRendererProvider EntitySpawnReason EntityType EquipmentSlot Equippable FieldsAreNonnullByDefault FloatGoal Fluids FormattedText Fox FriendlyByteBuf Frog FrogAi GameProfileCache Ghast Goal Goat GoatAi Guardian GuiGraphics Hoglin HurtByTargetGoal Husk IllagerModel IllagerRenderState IllagerRenderer InstantenousMobEffect InteractionHand InteractionResult Inventory InventoryCarrier InventoryMenu Item ItemCost ItemInHandLayer ItemLike ItemStack ItemUseAnimation Items LeapAtTargetGoal Level LevelResource LightningBolt ListTag LivingEntity LocalPlayer LookAtPlayerGoal MagmaCube MemoryModuleType MenuProvider MenuScreens MenuType MethodsReturnNonnullByDefault Minecraft MinecraftServer Mob MobCategory MobEffect MobEffectCategory MobEffectInstance MobEffectUtil MobEffects MobRenderer MobType ModelLayers Monster MoverType Mth MultiBufferSource MutableComponent Nameable NbtIo NearestAttackableTargetGoal NearestAttackableWitchTargetGoal NearestHealableRaiderTargetGoal OwnableEntity Packet Panda ParticleOptions ParticleTypes Path PathNavigation PathfinderMob PatrollingMonster Phantom Pig Piglin PiglinAi PiglinBrute PiglinBruteAi PiglinBruteSpecificSensor PiglinSpecificSensor Pillager PillagerRenderer Player PlayerRideableJumping PolarBear Potion PotionUtils Potions Projectile ProjectileUtil Raid Raider RandomLookAroundGoal RandomStrollGoal RangedAttackGoal RangedAttackMob RangedCrossbowAttackGoal Ravager Registries RenderLayer RenderLayerParent ResourceKey ResourceLocation SavedData SavedDataStorage SavedDataType ServerLevel ServerPlayer Sheep Shulker SimpleContainer Skeleton Slime Slot SoundEvents Squid StartAttacking Style Tag TamableAnimal TargetGoal Targeting TargetingConditions ThrownPotion TooltipFlag ValueInput ValueOutput Vec3 Vex Villager WanderingTrader Warden WardenAi WaterAnimal WaterAvoidingRandomStrollGoal Witch WitchItemLayer WitchModel WitchRenderState WitchRenderer WitherBoss Zoglin Zombie ZombieVillager"
+        run: |
+          mkdir -p probe && cd probe
+          cat > settings.gradle <<'G'
+          pluginManagement {
+              repositories {
+                  maven { url = "https://maven.fabricmc.net/" }
+                  gradlePluginPortal()
+              }
+          }
+          G
+          cat > build.gradle <<'G'
+          plugins { id "fabric-loom" version "1.11-SNAPSHOT" }
+          dependencies {
+              minecraft "com.mojang:minecraft:1.21.8"
+              mappings loom.officialMojangMappings()
+              modImplementation "net.fabricmc:fabric-loader:0.17.2"
+              modImplementation "net.fabricmc.fabric-api:fabric-api:0.136.1+1.21.8"
+          }
+          tasks.register("cp") {
+              doLast { file("cp.txt").text = sourceSets.main.compileClasspath.asPath }
+          }
+          G
+          gradle cp --no-daemon
+          cat > dump.py <<'P'
+          import os, subprocess, zipfile
+          cp = open("cp.txt").read().strip()
+          want = set(os.environ["NAMES"].split())
+          found = []
+          for jar in cp.split(os.pathsep):
+              if not jar.endswith(".jar"):
+                  continue
+              for e in zipfile.ZipFile(jar).namelist():
+                  if e.startswith("net/minecraft/") and e.endswith(".class"):
+                      parts = e[:-6].split("/")[-1].split("$")
+                      if parts[0] in want and not any(p.isdigit() for p in parts):
+                          found.append(e[:-6].replace("/", "."))
+          found = sorted(set(found))
+          with open("api-1.21.8.txt", "w") as out:
+              for i in range(0, len(found), 100):
+                  subprocess.run(["javap", "-protected", "-cp", cp] + found[i:i+100], stdout=out, check=True)
+          print(len(found), "classes")
+          missing = want - {f.split(".")[-1].split("$")[0] for f in found}
+          print("not found:", sorted(missing))
+          P
+          python3 dump.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-1.21.8
+          path: probe/api-1.21.8.txt
