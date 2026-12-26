@@ -1,0 +1,40 @@
+name: build
+on:
+  push:
+    paths: ["port.zip", ".github/workflows/build.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Unpack
+        run: unzip -q port.zip -d port
+      - name: Build
+        working-directory: port
+        run: |
+          set -o pipefail
+          gradle build --no-daemon 2>&1 | tee ../build-log.txt
+      - name: Check the game starts with the mod
+        working-directory: port
+        run: |
+          mkdir -p run && echo "eula=true" > run/eula.txt
+          timeout 900 gradle runServer -Paudit --no-daemon 2>&1 | tee ../server-log.txt || true
+          grep -q MIXIN_AUDIT_OK ../server-log.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: mob-controller-jar
+          path: port/build/libs/*.jar
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs
+          path: "*-log.txt"
