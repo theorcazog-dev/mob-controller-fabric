@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    paths: ["port.zip", ".github/workflows/build.yml"]
+    paths: ["port*.zip", ".github/workflows/build.yml"]
   workflow_dispatch:
 jobs:
   build:
@@ -16,7 +16,10 @@ jobs:
         with:
           gradle-version: "8.14.3"
       - name: Unpack
-        run: unzip -q port.zip -d port
+        run: |
+          if [ -f port.zip ]; then file=port.zip; else file=$(ls port*.zip | head -n 1); fi
+          echo "Using $file"
+          unzip -q "$file" -d port
       - name: Build
         working-directory: port
         run: |
